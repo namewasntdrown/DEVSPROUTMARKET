@@ -1,0 +1,443 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  guest
+  user
+  admin
+}
+
+enum AuthMethod {
+  guest
+  telegram
+  wallet
+}
+
+enum StorageProvider {
+  local
+  s3
+}
+
+enum AssetKind {
+  source_archive
+  image
+  metadata
+  preview
+  other
+}
+
+enum CollectionKind {
+  nft
+  sticker_pack
+  sbt
+}
+
+enum ExecutionMode {
+  simulation
+  on_chain
+}
+
+enum SourceAssetStatus {
+  pending
+  uploading
+  uploaded
+  ready
+  failed
+  deleted
+}
+
+enum ImportJobMode {
+  upload
+  generate
+}
+
+enum JobStatus {
+  pending
+  running
+  completed
+  failed
+  canceled
+}
+
+enum StickerFormat {
+  webm
+  tgs
+  mixed
+}
+
+enum StickerTemplateStatus {
+  draft
+  validating
+  ready
+  published
+  failed
+}
+
+enum StickerAssetValidationStatus {
+  pending
+  valid
+  invalid
+}
+
+enum StickerGenerationProvider {
+  luma
+  openai_sora
+  replicate
+  google_veo
+  google_veo_fast
+  openai_tgs
+  mock
+}
+
+enum StickerPackClaimStatus {
+  pending
+  creating
+  ready
+  failed
+}
+
+model User {
+  id                   String                @id
+  telegramId           BigInt?               @unique
+  firstName            String
+  lastName             String?
+  username             String?
+  languageCode         String?
+  photoUrl             String?
+  role                 UserRole              @default(user)
+  startParam           String?
+  authDate             Int?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  lastSeenAt           DateTime              @default(now())
+  sessions             Session[]
+  stickerTemplates     StickerPackTemplate[]
+  stickerGenerationJobs StickerGenerationJob[]
+  stickerClaims        StickerPackClaim[]
+}
+
+model Session {
+  id                     String      @id
+  connected              Boolean     @default(false)
+  walletName             String?
+  walletAddress          String?
+  walletAddressRaw       String?
+  walletAppName          String?
+  walletChain            String?
+  isWalletVerified       Boolean     @default(false)
+  walletVerifiedAt       DateTime?
+  walletPublicKey        String?
+  walletProofPayload     String?     @unique
+  walletProofIssuedAt    DateTime?
+  role                   UserRole    @default(guest)
+  authMethod             AuthMethod  @default(guest)
+  isTelegramAuthenticated Boolean    @default(false)
+  telegramUserId         String?
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+  user                   User?       @relation(fields: [telegramUserId], references: [id], onDelete: SetNull)
+
+  @@index([telegramUserId])
+}
+
+model Collection {
+  id                  String                @id
+  slug                String                @unique
+  kind                CollectionKind        @default(nft)
+  executionMode       ExecutionMode         @default(simulation)
+  name                String
+  symbol              String
+  creator             String
+  ownerUserId         String?
+  verified            Boolean               @default(false)
+  status              String
+  priceTon            Float
+  totalSupply         Int
+  minted              Int
+  holders             Int
+  revenueTon          Float
+  availableTon        Float
+  royaltyPercent      Float
+  description         String
+  cardImage           String
+  bannerImage         String
+  previewImages       Json
+  timeLeft            String
+  maxPerWallet        Int
+  contractAddress     String
+  avatarText          String
+  websiteUrl          String
+  telegramUrl         String
+  mintPageUrl         String
+  shortLink           String
+  embedCode           String
+  options             Json
+  draftConfig         Json?
+  publishedConfig     Json?
+  configVersion       Int                   @default(1)
+  publishedAt         DateTime?
+  salePhases          Json
+  allowlist           Json
+  activity            Json
+  analytics           Json
+  payoutSplits        Json
+  ownerAddress        String
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  sourceAssets        SourceAsset[]
+  importJobs          ImportJob[]
+  publishJobs         PublishJob[]
+  draftItems          NftItemDraft[]
+  stickerTemplate     StickerPackTemplate?
+  stickerGenerationJobs StickerGenerationJob[]
+  stickerClaims       StickerPackClaim[]
+
+  @@index([ownerUserId])
+  @@index([kind, status])
+}
+
+model SourceAsset {
+  id                 String            @id
+  collectionId       String?
+  ownerUserId        String?
+  ownerWalletAddress String?
+  kind               AssetKind
+  provider           StorageProvider   @default(local)
+  originalName       String
+  storageKey         String
+  contentType        String
+  sizeBytes          Int               @default(0)
+  checksumSha256     String?
+  metadata           Json?
+  status             SourceAssetStatus @default(pending)
+  uploadTokenHash    String?           @unique
+  uploadTokenExpiresAt DateTime?
+  uploadedAt         DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  collection         Collection?       @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  importJobsAsInput  ImportJob[]       @relation("ImportJobInputAsset")
+  previewDraftItems  NftItemDraft[]    @relation("DraftItemPreviewAsset")
+  stickerAssets      StickerAsset[]    @relation("StickerAssetSource")
+  stickerGenerationJobs StickerGenerationJob[] @relation("StickerGenerationReference")
+
+  @@index([collectionId])
+  @@index([ownerUserId])
+  @@index([ownerWalletAddress])
+  @@index([status])
+}
+
+model ImportJob {
+  id                 String        @id
+  collectionId       String?
+  ownerUserId        String?
+  ownerWalletAddress String?
+  mode               ImportJobMode
+  status             JobStatus     @default(pending)
+  progress           Int           @default(0)
+  inputAssetId       String?
+  resultSummary      Json?
+  error              String?
+  createdAt          DateTime      @default(now())
+  startedAt          DateTime?
+  finishedAt         DateTime?
+  updatedAt          DateTime      @updatedAt
+  collection         Collection?   @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  inputAsset         SourceAsset?  @relation("ImportJobInputAsset", fields: [inputAssetId], references: [id], onDelete: SetNull)
+  draftItems         NftItemDraft[]
+
+  @@index([collectionId])
+  @@index([ownerUserId])
+  @@index([ownerWalletAddress])
+  @@index([inputAssetId])
+  @@index([status, mode])
+}
+
+model PublishJob {
+  id                 String        @id
+  collectionId       String
+  ownerUserId        String?
+  ownerWalletAddress String?
+  status             JobStatus     @default(pending)
+  progress           Int           @default(0)
+  expectedVersion    Int
+  resultSummary      Json?
+  error              String?
+  createdAt          DateTime      @default(now())
+  startedAt          DateTime?
+  finishedAt         DateTime?
+  updatedAt          DateTime      @updatedAt
+  collection         Collection    @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([collectionId, status])
+  @@index([ownerUserId])
+  @@index([ownerWalletAddress])
+}
+
+model NftItemDraft {
+  id                 String      @id
+  collectionId       String?
+  importJobId        String?
+  previewAssetId     String?     @unique
+  tokenIndex         Int
+  baseName           String
+  itemName           String
+  sourceImagePath    String
+  sourceMetadataPath String
+  attributes         Json
+  metadata           Json
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  collection         Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  importJob          ImportJob?  @relation(fields: [importJobId], references: [id], onDelete: SetNull)
+  previewAsset       SourceAsset? @relation("DraftItemPreviewAsset", fields: [previewAssetId], references: [id], onDelete: SetNull)
+
+  @@index([collectionId])
+  @@index([importJobId])
+  @@unique([importJobId, tokenIndex])
+}
+
+model StickerPackTemplate {
+  id                     String                @id
+  collectionId           String?               @unique
+  creatorUserId          String
+  title                  String
+  description            String
+  format                 StickerFormat
+  heroStickerAssetId     String?               @unique
+  coverAssetId           String?               @unique
+  status                 StickerTemplateStatus @default(draft)
+  stickerCount           Int                   @default(0)
+  telegramSharedSetName  String?
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+  collection             Collection?           @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  creatorUser            User                  @relation(fields: [creatorUserId], references: [id], onDelete: Cascade)
+  assets                 StickerAsset[]        @relation("StickerTemplateAssets")
+  heroStickerAsset       StickerAsset?         @relation("StickerTemplateHero", fields: [heroStickerAssetId], references: [id], onDelete: SetNull)
+  coverAsset             StickerAsset?         @relation("StickerTemplateCover", fields: [coverAssetId], references: [id], onDelete: SetNull)
+  generationJobs         StickerGenerationJob[]
+  claims                 StickerPackClaim[]
+
+  @@index([creatorUserId, status])
+}
+
+model StickerAsset {
+  id                    String                        @id
+  templateId            String
+  sourceAssetId         String?
+  order                 Int
+  title                 String?
+  format                StickerFormat
+  filePath              String
+  previewPath           String?
+  lottieSourcePath      String?
+  emojiJson             Json
+  keywordsJson          Json
+  validationStatus      StickerAssetValidationStatus  @default(pending)
+  validationErrorsJson  Json?
+  sizeBytes             Int                           @default(0)
+  width                 Int?
+  height                Int?
+  duration              Float?
+  fps                   Float?
+  codec                 String?
+  createdAt             DateTime                      @default(now())
+  updatedAt             DateTime                      @updatedAt
+  template              StickerPackTemplate           @relation("StickerTemplateAssets", fields: [templateId], references: [id], onDelete: Cascade)
+  sourceAsset           SourceAsset?                  @relation("StickerAssetSource", fields: [sourceAssetId], references: [id], onDelete: SetNull)
+  heroForTemplate       StickerPackTemplate?          @relation("StickerTemplateHero")
+  coverForTemplate      StickerPackTemplate?          @relation("StickerTemplateCover")
+
+  @@index([templateId, order])
+  @@index([validationStatus])
+}
+
+model StickerGenerationJob {
+  id                   String                    @id
+  collectionId         String?
+  templateId           String?
+  creatorUserId        String
+  provider             StickerGenerationProvider
+  providerUsed         StickerGenerationProvider?
+  useFastModel         Boolean                   @default(false)
+  prompt               String
+  normalizedPrompt     String
+  referenceAssetId     String?
+  referenceAssetIdsJson Json?
+  costCents            Int?
+  status               JobStatus                 @default(pending)
+  providerGenerationId String?
+  outputSourcePath     String?
+  outputWebmPath       String?
+  previewPath          String?
+  errorsJson           Json?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+  collection           Collection?               @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  template             StickerPackTemplate?      @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  creatorUser          User                      @relation(fields: [creatorUserId], references: [id], onDelete: Cascade)
+  referenceAsset       SourceAsset?              @relation("StickerGenerationReference", fields: [referenceAssetId], references: [id], onDelete: SetNull)
+
+  @@index([creatorUserId, status])
+  @@index([templateId, status])
+  @@index([status, updatedAt])
+}
+
+model StickerPackClaim {
+  id                      String                 @id
+  collectionId            String
+  nftItemDraftId          String?
+  mintedItemId            String?
+  userId                  String
+  telegramUserId          String
+  walletAddress           String
+  templateId              String
+  status                  StickerPackClaimStatus @default(pending)
+  telegramStickerSetName  String?
+  telegramStickerSetTitle String?
+  telegramAddUrl          String?
+  claimTokenHash          String?                @unique
+  errorMessage            String?
+  attempts                Int                    @default(0)
+  lockedAt                DateTime?
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+  collection              Collection             @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  template                StickerPackTemplate    @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  user                    User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, templateId, telegramUserId, walletAddress])
+  @@index([status, createdAt])
+  @@index([status, updatedAt])
+  @@index([collectionId, userId])
+}
+
+model TelegramInitDataNonce {
+  hash        String   @id
+  authDate    Int
+  expiresAt   DateTime
+  firstSeenAt DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+model AiUsageLedger {
+  id        String                    @id @default(cuid())
+  userId    String
+  day       DateTime                  @db.Date
+  provider  StickerGenerationProvider
+  jobId     String?
+  costCents Int
+  createdAt DateTime                  @default(now())
+
+  @@index([userId, day])
+  @@index([jobId])
+}

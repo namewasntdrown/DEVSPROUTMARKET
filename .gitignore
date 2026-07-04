@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+
+node_modules/
+dist/
+
+.codex
+.codex-backups/
+.runtime/
+
+storage/
+backend/data/*.bak-*
+backend/scripts/__pycache__/
+
+*.pyc
+*.bak-*
